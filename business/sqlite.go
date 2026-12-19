@@ -103,3 +103,19 @@ func (r *SQLiteRepository) QueryItemsByUserIDAndTime(ctx context.Context, userID
 
 	return items, nil
 }
+
+// Code below are the new features.
+func (r *SQLiteRepository) SelectTotalAmount(ctx context.Context, userID uuid.UUID) (int64, error) {
+	var total int64
+
+	err := r.db.QueryRowContext(
+		ctx,
+		"SELECT COALESCE(SUM(amount), 0) FROM items WHERE user_id = ?",
+		userID,
+	).Scan(&total)
+	if err != nil {
+		return -1, err
+	}
+
+	return total, nil
+}
