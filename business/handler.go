@@ -1,9 +1,11 @@
 package business
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-playground/validator/v10"
@@ -20,10 +22,6 @@ type CreateItemRequest struct {
 	Type   string    `json:"type" validate:"required,oneof=food utility transport treatment shopping entertainment rent investment others income"`
 	Amount float64   `json:"amount" validate:"required,gt=0"`
 	Note   string    `json:"note" validate:"max=100"`
-}
-
-type GetItemsResponse struct {
-	Items []Item `json:"items"`
 }
 
 func NewHandler(s *Service) *Handler {
@@ -59,62 +57,93 @@ func (h *Handler) CreateItem(w http.ResponseWriter, r *http.Request) {
 	network.ResponseMessage(w, http.StatusCreated, "Success to Create A New Financial Record!")
 }
 
-func (h *Handler) GetYearlyItems(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-
-	userID, err := uuid.Parse(q.Get("user_id"))
+func (h *Handler) GetTotalAmount(w http.ResponseWriter, r *http.Request) {
+	userID, err := uuid.Parse(r.PathValue("userID"))
 	if err != nil {
-		network.ResponseError(w, http.StatusBadRequest, "invalid parameter user_id")
+		network.ResponseError(w, http.StatusBadRequest, "invalid parameter userID")
 		return
 	}
 
-	year, err := strconv.Atoi(q.Get("year"))
-	if err != nil {
-		network.ResponseError(w, http.StatusBadRequest, "invalid parameter year")
-		return
-	}
-
-	items, err := h.s.GetYearItems(r.Context(), userID, year)
+	total, err := h.s.GetTotalAmount(r.Context(), userID)
 	if err != nil {
 		network.ResponseError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	network.ResponseJSON(w, http.StatusOK, &GetItemsResponse{
-		Items: items,
-	})
+	if total == 0 {
+		total = 0
+	}
+
+	network.ResponseText(w, http.StatusOK, strconv.FormatFloat(total, 'f', 2, 64))
 }
 
-func (h *Handler) GetMonthlyItems(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-
-	userID, err := uuid.Parse(q.Get("user_id"))
+func (h *Handler) GetYearlyMonthlyExpenses(w http.ResponseWriter, r *http.Request) {
+	userID, err := uuid.Parse(r.PathValue("userID"))
 	if err != nil {
-		network.ResponseError(w, http.StatusBadRequest, "invalid parameter user_id")
+		network.ResponseError(w, http.StatusBadRequest, "invalid parameter userID")
 		return
 	}
 
-	year, err := strconv.Atoi(q.Get("year"))
+	year, err := strconv.Atoi(r.PathValue("year"))
 	if err != nil {
 		network.ResponseError(w, http.StatusBadRequest, "invalid parameter year")
 		return
 	}
 
-	month, err := strconv.Atoi(q.Get("month"))
+	totals, err := h.s.GetMonthlyExpenseTotals(r.Context(), userID, year)
 	if err != nil {
+		network.ResponseError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, total := range totals {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if total == 0 {
+			total = 0
+		}
+		b.WriteString(strconv.FormatFloat(total, 'f', 2, 64))
+	}
+	b.WriteByte(']')
+
+	network.ResponseRawJSON(w, http.StatusOK, []byte(b.String()))
+}
+
+func (h *Handler) GetDailyItems(w http.ResponseWriter, r *http.Request) {
+	userID, err := uuid.Parse(r.PathValue("userID"))
+	if err != nil {
+		network.ResponseError(w, http.StatusBadRequest, "invalid parameter userID")
+		return
+	}
+
+	year, err := strconv.Atoi(r.PathValue("year"))
+	if err != nil {
+		network.ResponseError(w, http.StatusBadRequest, "invalid parameter year")
+		return
+	}
+
+	month, err := strconv.Atoi(r.PathValue("month"))
+	if err != nil || month < 0 || month > 11 {
 		network.ResponseError(w, http.StatusBadRequest, "invalid parameter month")
 		return
 	}
 
-	items, err := h.s.GetMonthItems(r.Context(), userID, year, month)
+	items, err := h.s.GetDailyItems(r.Context(), userID, year, month)
 	if err != nil {
 		network.ResponseError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	network.ResponseJSON(w, http.StatusOK, &GetItemsResponse{
-		Items: items,
-	})
+	body, err := json.Marshal(items)
+	if err != nil {
+		network.ResponseError(w, http.StatusInternalServerError, network.ErrInternal.Error())
+		return
+	}
+
+	network.ResponseRawJSON(w, http.StatusOK, body)
 }
 
 type RequestValidatePin struct {

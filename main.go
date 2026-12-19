@@ -48,9 +48,10 @@ func main() {
 
 	mux.HandleFunc("GET /", welcome)
 	mux.HandleFunc("POST /api/v2/create", h.CreateItem)
-	mux.HandleFunc("GET  /api/v2/items", h.GetYearlyItems)
-	mux.HandleFunc("GET /api/v3/items", h.GetMonthlyItems)
 	mux.HandleFunc("POST /api/v2/pin", h.ValidatePin)
+	mux.HandleFunc("GET /api/total/{userID}", h.GetTotalAmount)
+	mux.HandleFunc("GET /api/year/{year}/monthly/{userID}", h.GetYearlyMonthlyExpenses)
+	mux.HandleFunc("GET /api/year/{year}/month/{month}/daily/{userID}", h.GetDailyItems)
 
 	srv := &http.Server{
 		Addr:    ":" + PORT,

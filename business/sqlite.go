@@ -104,18 +104,59 @@ func (r *SQLiteRepository) QueryItemsByUserIDAndTime(ctx context.Context, userID
 	return items, nil
 }
 
-// Code below are the new features.
-func (r *SQLiteRepository) SelectTotalAmount(ctx context.Context, userID uuid.UUID) (int64, error) {
-	var total int64
+// Get total remaining amount: income minus expenses.
+func (r *SQLiteRepository) QueryTotalAmount(ctx context.Context, userID uuid.UUID) (float64, error) {
+	var total float64
 
 	err := r.db.QueryRowContext(
 		ctx,
-		"SELECT COALESCE(SUM(amount), 0) FROM items WHERE user_id = ?",
+		`SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE -amount END), 0.0)
+		FROM items WHERE user_id = ?`,
 		userID,
 	).Scan(&total)
 	if err != nil {
-		return -1, err
+		return 0, err
 	}
 
 	return total, nil
+}
+
+// Get monthly expense totals for a full year. Index 0 is January, 11 is December.
+func (r *SQLiteRepository) QueryMonthlyExpenseTotals(ctx context.Context, userID uuid.UUID, year int) ([12]float64, error) {
+	var totals [12]float64
+
+	startTime := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	endTime := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+	rows, err := r.db.QueryContext(
+		ctx,
+		`SELECT CAST(strftime('%m', created_at, 'unixepoch') AS INTEGER) - 1 AS month,
+		COALESCE(SUM(amount), 0.0)
+		FROM items
+		WHERE user_id = ? AND type != 'income' AND created_at >= ? AND created_at < ?
+		GROUP BY month`,
+		userID,
+		startTime.Unix(),
+		endTime.Unix(),
+	)
+	if err != nil {
+		return totals, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var month int
+		var total float64
+		if err := rows.Scan(&month, &total); err != nil {
+			return totals, err
+		}
+		if month >= 0 && month < 12 {
+			totals[month] = total
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return totals, err
+	}
+
+	return totals, nil
 }

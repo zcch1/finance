@@ -12,6 +12,8 @@ import (
 type Repository interface {
 	InsertItem(ctx context.Context, item *Item) error
 	QueryItemsByUserIDAndTime(ctx context.Context, userID uuid.UUID, startTime, endTime time.Time) ([]Item, error)
+	QueryTotalAmount(ctx context.Context, userID uuid.UUID) (float64, error)
+	QueryMonthlyExpenseTotals(ctx context.Context, userID uuid.UUID, year int) ([12]float64, error)
 }
 
 type Service struct {
@@ -31,9 +33,29 @@ func (s *Service) CreateRecordItem(ctx context.Context, item *Item) error {
 	return nil
 }
 
-func (s *Service) GetYearItems(ctx context.Context, userID uuid.UUID, year int) ([]Item, error) {
-	startTime := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
-	endTime := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+func (s *Service) GetTotalAmount(ctx context.Context, userID uuid.UUID) (float64, error) {
+	total, err := s.r.QueryTotalAmount(ctx, userID)
+	if err != nil {
+		logger.Error("QueryTotalAmount failed", err)
+		return 0, network.ErrInternal
+	}
+
+	return total, nil
+}
+
+func (s *Service) GetMonthlyExpenseTotals(ctx context.Context, userID uuid.UUID, year int) ([12]float64, error) {
+	totals, err := s.r.QueryMonthlyExpenseTotals(ctx, userID, year)
+	if err != nil {
+		logger.Error("QueryMonthlyExpenseTotals failed", err)
+		return totals, network.ErrInternal
+	}
+
+	return totals, nil
+}
+
+func (s *Service) GetDailyItems(ctx context.Context, userID uuid.UUID, year, month int) ([]Item, error) {
+	startTime := time.Date(year, time.Month(month+1), 1, 0, 0, 0, 0, time.UTC)
+	endTime := startTime.AddDate(0, 1, 0)
 
 	items, err := s.r.QueryItemsByUserIDAndTime(ctx, userID, startTime, endTime)
 	if err != nil {
@@ -42,17 +64,4 @@ func (s *Service) GetYearItems(ctx context.Context, userID uuid.UUID, year int) 
 	}
 
 	return items, nil
-}
-
-func (s *Service) GetMonthItems(ctx context.Context, useId uuid.UUID, year, month int) ([]Item, error) {
-	startTime := time.Date(year, time.Month(month-1), 1, 0, 0, 0, 0, time.UTC)
-	endTime := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
-
-	items, err := s.r.QueryItemsByUserIDAndTime(ctx, useId, startTime, endTime)
-	if err != nil {
-		logger.Error("QueryItemsByUserIDAndTime failed", err)
-		return nil, network.ErrInternal
-	}
-
-	return items, err
 }

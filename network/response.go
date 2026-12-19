@@ -57,8 +57,20 @@ func ResponseJSON[T any](w http.ResponseWriter, code int, data T) {
 		Data:    &data,
 	})
 
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
+	ResponseRaw(w, code, "application/json", buf.Bytes())
+}
+
+func ResponseRaw(w http.ResponseWriter, code int, contentType string, body []byte) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(code)
-	w.Write(buf.Bytes())
+	w.Write(body)
+}
+
+func ResponseText(w http.ResponseWriter, code int, text string) {
+	ResponseRaw(w, code, "text/plain", []byte(text))
+}
+
+func ResponseRawJSON(w http.ResponseWriter, code int, body []byte) {
+	ResponseRaw(w, code, "application/json", body)
 }
